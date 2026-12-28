@@ -1,10 +1,10 @@
 import {
   isJpeg, parseMotionPhoto, extractMotionPhoto, buildMotionPhoto,
   buildLiveStill, readJpegAssetId, uuidv4,
-} from './lib/format.js';
-import { buildLiveMovie, readContentIdentifier, movieInfo } from './lib/mov.js';
-import { zipStore, unzip, isZip } from './lib/zip.js';
-import { decideDirectMp4 } from './lib/compat.js';
+} from './lib/format.js?v=20261228-2';
+import { buildLiveMovie, readContentIdentifier, movieInfo } from './lib/mov.js?v=20261228-2';
+import { zipStore, unzip, isZip } from './lib/zip.js?v=20261228-2';
+import { decideDirectMp4 } from './lib/compat.js?v=20261228-2';
 
 const $ = id => document.getElementById(id);
 const state = {
