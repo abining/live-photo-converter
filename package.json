@@ -1,0 +1,9 @@
+{
+  "name": "live-photo-converter",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "动照互转 LiveBridge: Live Photo / Motion Photo / WeChat MP4 converter, browser-local",
+  "scripts": { "test": "node tests/test.mjs", "serve": "python3 -m http.server 8000 -d public" },
+  "license": "MIT"
+}

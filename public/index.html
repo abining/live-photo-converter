@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>动照互转 LiveBridge · 实况照片 / 动态照片 / 微信视频互转</title>
+<meta name="description" content="iPhone 实况照片、安卓动态照片（Motion Photo）、普通视频互相转换，并导出微信可看的 MP4/GIF。全部在浏览器本地处理，文件不上传。">
+<link rel="stylesheet" href="style.css">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ccircle cx='50' cy='50' r='42' fill='%232563eb'/%3E%3Ccircle cx='50' cy='50' r='18' fill='white'/%3E%3C/svg%3E">
+</head>
+<body>
+<header>
+  <div class="logo">◉</div>
+  <div>
+    <h1>动照互转 <span>LiveBridge</span></h1>
+    <p>iPhone 实况 ⇄ 安卓动态照片 ⇄ 微信视频，浏览器本地转换，文件不上传</p>
+  </div>
+</header>
+
+<main>
+  <section id="drop" class="drop" tabindex="0">
+    <div class="drop-icon">⇪</div>
+    <p class="drop-title">拖放文件到这里，或点击选择</p>
+    <p class="drop-sub">
+      支持：安卓动态照片 .jpg（Pixel / 三星 / 小米等）· iPhone 实况配对（照片 + .MOV，可多选或 .pvt/.zip）·
+      普通视频 MP4 / MOV / WebM
+    </p>
+    <input id="fileInput" type="file" multiple hidden
+      accept=".jpg,.jpeg,.heic,.heif,.png,.mov,.mp4,.webm,.m4v,.pvt,.zip,image/*,video/*">
+  </section>
+
+  <section id="work" class="card" hidden>
+    <div class="work-grid">
+      <div class="preview-wrap">
+        <div id="preview" class="preview">
+          <img id="previewImg" alt="封面预览">
+          <video id="previewVideo" muted loop playsinline preload="auto"></video>
+          <div class="preview-hint">按住播放</div>
+        </div>
+        <p id="sourceInfo" class="source-info"></p>
+      </div>
+      <div class="controls">
+        <label>起始时间 <span id="startVal"></span>
+          <input id="startRange" type="range" min="0" max="10" step="0.1" value="0">
+        </label>
+        <label>片段时长 <span id="durVal"></span>
+          <input id="durRange" type="range" min="0.5" max="5" step="0.1" value="3">
+        </label>
+        <label>封面帧位置 <span id="coverVal"></span>
+          <input id="coverRange" type="range" min="0" max="3" step="0.1" value="1.5">
+        </label>
+        <p class="tip">实况 / 动态照片通常约 3 秒。封面帧就是静图显示的那一帧；拖动封面滑杆时预览会跳到对应画面。</p>
+        <div id="status" class="status" role="status"></div>
+        <progress id="progress" max="1" value="0" hidden></progress>
+      </div>
+    </div>
+
+    <h2>导出为</h2>
+    <div class="outputs">
+      <button data-out="motion" class="out">
+        <strong>安卓动态照片</strong><span>.MP.jpg · Motion Photo V2，安卓相册 / Google 相册识别</span>
+      </button>
+      <button data-out="live" class="out">
+        <strong>iPhone 实况照片</strong><span>.pvt.zip · 解压后把 JPG+MOV 一起存入 iPhone 相册</span>
+      </button>
+      <button data-out="wechat" class="out primary">
+        <strong>微信可看视频</strong><span>MP4 · H.264/AAC 微信兼容参数，聊天和朋友圈都能发</span>
+      </button>
+      <button data-out="gif" class="out">
+        <strong>GIF 动图</strong><span>聊天里自动播放；文件较大、画质有限</span>
+      </button>
+      <button data-out="still" class="out">
+        <strong>只提取静图</strong><span>封面帧 JPG</span>
+      </button>
+      <button data-out="video" class="out">
+        <strong>只提取视频</strong><span>内嵌 / 片段 MP4</span>
+      </button>
+    </div>
+    <div id="result" class="result" hidden></div>
+  </section>
+
+  <section class="card">
+    <h2>怎么发到微信还能动？</h2>
+    <ul>
+      <li><strong>先存相册，再从相册发。</strong>微信读的是系统相册里的实况资产：把转换结果存入手机相册、确认在相册里能动，再在微信聊天/朋友圈从相册选择它。直接以文件方式发送不会保留动态。</li>
+      <li><strong>发送时手动打开实况开关。</strong>聊天发送实况时开关默认关闭，要在大图预览里点开单个照片的实况开关，发送后才包含动态画面和声音；接收方点大图左下角「实况」播放。</li>
+      <li><strong>版本要求（调研时公开资料）：</strong>iPhone 朋友圈实况需 iOS 微信 8.0.51+，聊天实况 8.0.61+；安卓朋友圈实况 2025 年 4 月起按品牌/机型分批推送（小米、OPPO、vivo、荣耀等），聊天实况 8.0.63 内测起灰度。时长建议 ≤3 秒，超过可能变静态。</li>
+      <li><strong>最稳妥兜底：导出「微信可看视频」MP4</strong>（H.264/AAC），聊天和朋友圈所有机型都能播放。GIF 只适合聊天，朋友圈发 GIF 会变静态图。</li>
+    </ul>
+    <p class="tip">本站生成的实况/动态照片能否被你的相册与微信识别，取决于机型、系统与微信版本，尚未逐机型真机验证；依据与细节见仓库 docs/research.md。相册里不动时，请改用 MP4。</p>
+  </section>
+
+  <section class="card">
+    <h2>说明与限制</h2>
+    <ul>
+      <li>全部转换在你的浏览器本地完成（ffmpeg.wasm + 本地字节处理），文件不上传服务器。</li>
+      <li>HEIC 静图：Safari 可直接解码；Chrome 等浏览器可能无法解码 HEIC，此时请先在 iPhone 上把照片导出为 JPG，或只导出视频类格式。</li>
+      <li>各品牌安卓相册对动态照片的识别条件不完全一致（Google 相册 / Pixel 按 Motion Photo 规范识别；三星、小米等自有相册可能只认自家拍摄的标记）。导出的文件遵循 Google Motion Photo V2 规范。</li>
+      <li>iPhone 实况靠静图与视频里相同的配对标识识别；.pvt.zip 解压后需把 JPG 与 MOV 一起导入相册（隔空投送或「文件」App 存入）。</li>
+      <li>首次转码需下载约 30MB 的 ffmpeg.wasm 组件，之后浏览器会缓存。</li>
+    </ul>
+  </section>
+</main>
+
+<footer>
+  <p>LiveBridge · 开源项目，调研资料与源码见 GitHub 仓库 · 本地处理，保护隐私</p>
+</footer>
+<script type="module" src="app.js"></script>
+</body>
+</html>
