@@ -46,6 +46,7 @@ export function movieInfo(b) {
     else { timescale = readU32be(b, o + 8); duration = readU32be(b, o + 12); }
   }
   let maxTrackId = 0, hasVideo = false, videoCodec = null, width = 0, height = 0, videoTrackId = 0;
+  let fps = null, audioCodec = null;
   const moov = findBox(b, ['moov']);
   if (moov) {
     for (const trak of parseBoxes(b, moov.start + 8, moov.end).filter(x => x.type === 'trak')) {
@@ -60,19 +61,35 @@ export function movieInfo(b) {
         if (w > 0) { width = w; height = h; }
       }
       const inner = b.subarray(trak.start + 8, trak.end);
+      const base = trak.start + 8;
       const hdlr = findBox(inner, ['mdia', 'hdlr']);
-      const isVideo = hdlr && ascii(b, trak.start + 8 + hdlr.start + 16, 4) === 'vide';
-      if (isVideo) {
+      const handler = hdlr ? ascii(b, base + hdlr.start + 16, 4) : null;
+      const stsd = findBox(inner, ['mdia', 'minf', 'stbl', 'stsd']);
+      const codec = stsd && readU32be(b, base + stsd.start + 12) > 0
+        ? ascii(b, base + stsd.start + 20, 4) : null;
+      if (handler === 'vide') {
         hasVideo = true; videoTrackId = thisTrackId;
-        const stsd = findBox(inner, ['mdia', 'minf', 'stbl', 'stsd']);
-        if (stsd && readU32be(b, trak.start + 8 + stsd.start + 12) > 0) {
-          videoCodec = ascii(b, trak.start + 8 + stsd.start + 20, 4);
+        videoCodec = codec;
+        // fps = sample count / track duration (mdhd timescale+duration,
+        // stsz sample_count). Null when any piece is missing.
+        const mdhd = findBox(inner, ['mdia', 'mdhd']);
+        const stsz = findBox(inner, ['mdia', 'minf', 'stbl', 'stsz']);
+        if (mdhd && stsz) {
+          const v = b[base + mdhd.start + 8];
+          const ts = v === 1 ? readU32be(b, base + mdhd.start + 28) : readU32be(b, base + mdhd.start + 20);
+          const dur = v === 1
+            ? readU32be(b, base + mdhd.start + 32) * 2 ** 32 + readU32be(b, base + mdhd.start + 36)
+            : readU32be(b, base + mdhd.start + 24);
+          const samples = readU32be(b, base + stsz.start + 16); // header+fullbox+sample_size
+          if (ts > 0 && dur > 0 && samples > 0) fps = samples / (dur / ts);
         }
+      } else if (handler === 'soun') {
+        audioCodec = codec;
       }
     }
   }
   return { timescale, duration, durationSec: timescale ? duration / timescale : 0,
-           maxTrackId, hasVideo, videoCodec, width, height, videoTrackId };
+           maxTrackId, hasVideo, videoCodec, width, height, videoTrackId, fps, audioCodec };
 }
 
 export function readContentIdentifier(b) {

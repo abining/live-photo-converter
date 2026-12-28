@@ -4,6 +4,7 @@ import {
 } from './lib/format.js';
 import { buildLiveMovie, readContentIdentifier, movieInfo } from './lib/mov.js';
 import { zipStore, unzip, isZip } from './lib/zip.js';
+import { decideDirectMp4 } from './lib/compat.js';
 
 const $ = id => document.getElementById(id);
 const state = {
@@ -105,7 +106,7 @@ async function setupPreview() {
   const info = movieInfo(state.video);
   $('sourceInfo').textContent =
     `识别为：${kindText} · 视频 ${dur.toFixed(1)} 秒${info.videoCodec ? ' · 编码 ' + info.videoCodec : ''}` +
-    `${info.width ? ` · ${info.width}×${info.height}` : ''} · ${fmtSize(state.video.length)}` +
+    `${info.width ? ` · ${info.width}×${info.height}` : ''}${info.fps ? ` · ${info.fps.toFixed(0)}fps` : ''} · ${fmtSize(state.video.length)}` +
     (state.stillIsHeic ? ' · 静图为 HEIC' : '');
   $('work').hidden = false;
   setStatus('已载入。调整片段与封面后，选择导出格式。', 'ok');
@@ -162,27 +163,96 @@ $('coverRange').addEventListener('input', () => {
   showFrameAt(start + cover).catch(() => {});
 });
 
-// ---------- ffmpeg.wasm (lazy) ----------
+// ---------- ffmpeg.wasm (lazy, multi-CDN fallback) ----------
+// unpkg alone proved unreliable (incl. for users in China), so try a
+// China npm mirror first, then jsDelivr, then unpkg. Each attempt gets
+// a hard 45s budget; on timeout/failure we move to the next CDN instead
+// of spinning forever, and total failure surfaces a clear error (the
+// click handler's finally re-enables the buttons).
+const FFMPEG_CDNS = [
+  { name: 'npmmirror 国内镜像',
+    ffmpeg: 'https://registry.npmmirror.com/@ffmpeg/ffmpeg/0.12.15/files/dist/esm',
+    core: 'https://registry.npmmirror.com/@ffmpeg/core/0.12.6/files/dist/esm' },
+  { name: 'jsDelivr',
+    ffmpeg: 'https://cdn.jsdelivr.net/npm/@ffmpeg/ffmpeg@0.12.15/dist/esm',
+    core: 'https://cdn.jsdelivr.net/npm/@ffmpeg/core@0.12.6/dist/esm' },
+  { name: 'unpkg',
+    ffmpeg: 'https://unpkg.com/@ffmpeg/ffmpeg@0.12.15/dist/esm',
+    core: 'https://unpkg.com/@ffmpeg/core@0.12.6/dist/esm' },
+];
+const FFMPEG_LOAD_TIMEOUT_MS = 45000;
+
+async function fetchBlobURL(url, type, signal, onProgress) {
+  const res = await fetch(url, { signal });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  const total = Number(res.headers.get('content-length')) || 0;
+  if (!res.body || !onProgress) {
+    return URL.createObjectURL(new Blob([await res.arrayBuffer()], { type }));
+  }
+  const reader = res.body.getReader();
+  const chunks = [];
+  let received = 0, lastPct = -1;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    chunks.push(value); received += value.length;
+    if (total) {
+      const pct = Math.floor(received / total * 100);
+      if (pct !== lastPct) { lastPct = pct; onProgress(pct); }
+    }
+  }
+  return URL.createObjectURL(new Blob(chunks, { type }));
+}
+
+async function loadFfmpegFrom(cdn, attemptLabel) {
+  const ctrl = new AbortController();
+  let timer;
+  const timeout = new Promise((_, reject) => {
+    timer = setTimeout(() => {
+      ctrl.abort();
+      reject(new Error(`超过 ${FFMPEG_LOAD_TIMEOUT_MS / 1000} 秒未加载完成`));
+    }, FFMPEG_LOAD_TIMEOUT_MS);
+  });
+  const work = (async () => {
+    setStatus(`正在加载本地转码组件 ffmpeg.wasm（${attemptLabel}，首次约 30MB，之后走缓存）…`);
+    const { FFmpeg } = await import(`${cdn.ffmpeg}/index.js`);
+    const ff = new FFmpeg();
+    ff.on('progress', ({ progress }) => {
+      const bar = $('progress');
+      bar.hidden = false; bar.value = Math.max(0, Math.min(1, progress));
+    });
+    const [classWorkerURL, coreURL, wasmURL] = await Promise.all([
+      fetchBlobURL(`${cdn.ffmpeg}/worker.js`, 'text/javascript', ctrl.signal),
+      fetchBlobURL(`${cdn.core}/ffmpeg-core.js`, 'text/javascript', ctrl.signal),
+      fetchBlobURL(`${cdn.core}/ffmpeg-core.wasm`, 'application/wasm', ctrl.signal,
+        pct => setStatus(`正在加载本地转码组件 ffmpeg.wasm（${attemptLabel}，已下载 ${pct}%）…`)),
+    ]);
+    await ff.load({ classWorkerURL, coreURL, wasmURL });
+    return ff;
+  })();
+  try { return await Promise.race([work, timeout]); }
+  finally { clearTimeout(timer); }
+}
+
 let ffmpegPromise = null;
 async function getFfmpeg() {
   if (!ffmpegPromise) {
     ffmpegPromise = (async () => {
-      setStatus('正在加载本地转码组件 ffmpeg.wasm（首次约 30MB，之后走缓存）…');
-      const { FFmpeg } = await import('https://unpkg.com/@ffmpeg/ffmpeg@0.12.15/dist/esm/index.js');
-      const { toBlobURL } = await import('https://unpkg.com/@ffmpeg/util@0.12.2/dist/esm/index.js');
-      const ff = new FFmpeg();
-      ff.on('progress', ({ progress }) => {
-        const bar = $('progress');
-        bar.hidden = false; bar.value = Math.max(0, Math.min(1, progress));
-      });
-      const base = 'https://unpkg.com/@ffmpeg/core@0.12.6/dist/esm';
-      await ff.load({
-        classWorkerURL: await toBlobURL('https://unpkg.com/@ffmpeg/ffmpeg@0.12.15/dist/esm/worker.js', 'text/javascript'),
-        coreURL: await toBlobURL(`${base}/ffmpeg-core.js`, 'text/javascript'),
-        wasmURL: await toBlobURL(`${base}/ffmpeg-core.wasm`, 'application/wasm'),
-      });
-      return ff;
-    })().catch(e => { ffmpegPromise = null; throw new Error('转码组件加载失败（网络问题？）：' + e.message); });
+      const failures = [];
+      for (let i = 0; i < FFMPEG_CDNS.length; i++) {
+        const cdn = FFMPEG_CDNS[i];
+        try {
+          return await loadFfmpegFrom(cdn, `源 ${i + 1}/${FFMPEG_CDNS.length}：${cdn.name}`);
+        } catch (e) {
+          failures.push(`${cdn.name}（${e.message || e}）`);
+          if (i + 1 < FFMPEG_CDNS.length) {
+            setStatus(`转码组件从 ${cdn.name} 加载失败，正在切换下一个源重试…`, 'error');
+          }
+        }
+      }
+      throw new Error('转码组件加载失败：已依次尝试 ' + failures.join('、') +
+        '。请检查网络后重试；若源视频已是 H.264 小尺寸短视频，「微信可看视频」可免转码直出，不受影响。');
+    })().catch(e => { ffmpegPromise = null; $('progress').hidden = true; throw e; });
   }
   return ffmpegPromise;
 }
@@ -198,13 +268,20 @@ async function runFfmpeg(args, inputName, inputData, outputName) {
   return new Uint8Array(out);
 }
 
-// Transcode/trim to H.264 MP4. Skips work when input already fits.
+// Transcode/trim to H.264 MP4. Skips ffmpeg entirely when the source
+// already fits the target — including WeChat output when the source is
+// already H.264, ≤1280 wide, known ≤30fps, untrimmed (see lib/compat.js;
+// HEVC/WebM/oversized/trimmed sources still transcode).
 async function ensureMp4({ forWechat = false } = {}) {
   const { start, dur } = trimParams();
   const info = movieInfo(state.video);
   const isWebm = state.videoName.endsWith('.webm');
   const needsTrim = start > 0.05 || dur < state.duration - 0.15;
-  if (!forWechat && !needsTrim && !isWebm && info.videoCodec === 'avc1') return state.video;
+  const decision = decideDirectMp4({ forWechat, isWebm, needsTrim, info });
+  if (decision.direct) {
+    if (forWechat) setStatus(decision.reason + '，无需下载转码组件。', 'ok');
+    return state.video;
+  }
   const inputName = 'in' + (isWebm ? '.webm' : '.mov');
   const scale = forWechat
     ? "scale='min(1280,iw)':'-2',fps=30"
@@ -214,7 +291,7 @@ async function ensureMp4({ forWechat = false } = {}) {
     '-crf', forWechat ? '23' : '20', '-preset', 'veryfast',
     ...(forWechat ? ['-maxrate', '5M', '-bufsize', '10M'] : []),
     '-c:a', 'aac', '-b:a', '128k', '-movflags', '+faststart', 'out.mp4'];
-  setStatus('正在本地转码为 H.264 MP4…');
+  setStatus(`正在本地转码为 H.264 MP4（${decision.reason}）…`);
   return runFfmpeg(args, inputName, state.video, 'out.mp4');
 }
 

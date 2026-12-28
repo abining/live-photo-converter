@@ -20,7 +20,7 @@ iPhone 实况照片 ⇄ 安卓动态照片（Motion Photo）⇄ 微信可看视�
 |---|---|
 | 安卓动态照片 `.MP.jpg` | Google Motion Photo 1.0（XMP Container 目录），同时双写旧 MicroVideo 字段兼容老读取方 |
 | iPhone 实况 `.pvt.zip` | JPG（Apple MakerNote tag 0x0011）+ MOV（`moov/meta` content.identifier 同 UUID + mebx still-image-time 轨道，封面时刻由 elst 表达）+ metadata.plist |
-| 微信可看视频 MP4 | H.264/AAC、yuv420p、≤1280 宽、≤30fps、faststart，聊天/朋友圈直发 |
+| 微信可看视频 MP4 | H.264/AAC、yuv420p、≤1280 宽、≤30fps、faststart，聊天/朋友圈直发；源视频已满足兼容条件（H.264、≤1280 宽、已知 ≤30fps、未裁剪）时免转码直出原视频，不加载 ffmpeg.wasm |
 | GIF | ≤480 宽、12fps、调色板优化，微信聊天可自动播放 |
 | 静图 JPG / 视频 MP4 | 单独提取封面帧 / 内嵌视频 |
 
@@ -31,7 +31,7 @@ iPhone 实况照片 ⇄ 安卓动态照片（Motion Photo）⇄ 微信可看视�
 纯前端静态站，无服务端：
 
 - 格式封装/解析为自研字节级 JS（`public/lib/format.js`、`mov.js`、`zip.js`，无第三方依赖，浏览器与 Node 共用，测试直接 import）。
-- 转码/抽帧/GIF 用 ffmpeg.wasm（`@ffmpeg/ffmpeg` 0.12.15 + `@ffmpeg/core` 0.12.6 单线程，MIT/LGPL，CDN 懒加载）。选单线程避免 SharedArrayBuffer 的 COOP/COEP 要求。
+- 转码/抽帧/GIF 用 ffmpeg.wasm（`@ffmpeg/ffmpeg` 0.12.15 + `@ffmpeg/core` 0.12.6 单线程，MIT/LGPL，CDN 懒加载；npmmirror → jsDelivr → unpkg 多源回退，单源 45 秒超时自动切换）。选单线程避免 SharedArrayBuffer 的 COOP/COEP 要求。
 - 为什么不上服务端：调研结论见 docs/research.md「架构结论」。HEIC 解码是前端短板（Safari 可原生解码，Chrome 不行），服务端 ffmpeg 解 HEIC 同样不可靠，不值得引入上传与隐私成本。
 
 ## 本地运行与测试

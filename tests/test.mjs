@@ -11,6 +11,7 @@ import {
 } from '../public/lib/format.js';
 import { buildLiveMovie, readContentIdentifier, movieInfo, parseBoxes, findBox } from '../public/lib/mov.js';
 import { zipStore, unzip, isZip } from '../public/lib/zip.js';
+import { decideDirectMp4 } from '../public/lib/compat.js';
 
 const dir = mkdtempSync(join(tmpdir(), 'live-photo-test-'));
 const run = (cmd, args) => execFileSync(cmd, args, { stdio: ['ignore', 'pipe', 'pipe'] }).toString();
@@ -125,6 +126,27 @@ run('ffmpeg', ['-y', '-i', join(dir, 'video.mp4'), '-c', 'copy', join(dir, 'plai
   const types = parseBoxes(plain).map(b => b.type);
   const live = buildLiveMovie(plain, uuidv4(), 0.5);
   console.log('6. moov-at-end input boxes:', types.join(','), '| live decodable:', probeDecodable(live, 'plain-live.mov'));
+}
+
+// 7. WeChat direct-out decision (no ffmpeg when source already compatible)
+{
+  const info = movieInfo(mp4);
+  assert.equal(info.videoCodec, 'avc1');
+  assert.equal(info.audioCodec, 'mp4a', 'audio codec parsed');
+  assert(Math.abs(info.fps - 30) < 0.5, `fps parsed from mdhd/stsz, got ${info.fps}`);
+  const base = { forWechat: true, isWebm: false, needsTrim: false, info };
+  assert.equal(decideDirectMp4(base).direct, true, 'avc1 640x480 30fps untrimmed -> direct');
+  assert.equal(decideDirectMp4({ ...base, info: { ...info, videoCodec: 'hvc1' } }).direct, false, 'HEVC must transcode');
+  assert.equal(decideDirectMp4({ ...base, info: { ...info, width: 1920 } }).direct, false, 'oversized must transcode');
+  assert.equal(decideDirectMp4({ ...base, needsTrim: true }).direct, false, 'trimmed must transcode');
+  assert.equal(decideDirectMp4({ ...base, isWebm: true }).direct, false, 'WebM must transcode');
+  assert.equal(decideDirectMp4({ ...base, info: { ...info, fps: 60 } }).direct, false, '60fps conservative transcode');
+  assert.equal(decideDirectMp4({ ...base, info: { ...info, fps: null } }).direct, false, 'unknown fps conservative transcode');
+  assert.equal(decideDirectMp4({ ...base, info: { ...info, audioCodec: 'samr' } }).direct, false, 'non-AAC audio must transcode');
+  // Non-WeChat outputs keep the old avc1 direct-out (any width/fps)
+  assert.equal(decideDirectMp4({ forWechat: false, info: { videoCodec: 'avc1', width: 3840, fps: 60 } }).direct, true);
+  assert.equal(decideDirectMp4({ forWechat: false, needsTrim: true, info }).direct, false);
+  console.log('7. WeChat direct-out decision OK, synthetic fps =', info.fps.toFixed(2), 'audio =', info.audioCodec);
 }
 
 console.log('\nALL TESTS PASSED. Artifacts in', dir);

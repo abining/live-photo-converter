@@ -97,7 +97,7 @@
       <li>HEIC 静图：Safari 可直接解码；Chrome 等浏览器可能无法解码 HEIC，此时请先在 iPhone 上把照片导出为 JPG，或只导出视频类格式。</li>
       <li>各品牌安卓相册对动态照片的识别条件不完全一致（Google 相册 / Pixel 按 Motion Photo 规范识别；三星、小米等自有相册可能只认自家拍摄的标记）。导出的文件遵循 Google Motion Photo V2 规范。</li>
       <li>iPhone 实况靠静图与视频里相同的配对标识识别；.pvt.zip 解压后需把 JPG 与 MOV 一起导入相册（隔空投送或「文件」App 存入）。</li>
-      <li>首次转码需下载约 30MB 的 ffmpeg.wasm 组件，之后浏览器会缓存。</li>
+      <li>首次转码需下载约 30MB 的 ffmpeg.wasm 组件（多 CDN 自动切换，之后浏览器会缓存）；若源视频已是微信兼容的 H.264 小尺寸短视频，「微信可看视频」免转码直接导出，不用等下载。</li>
     </ul>
   </section>
 </main>
